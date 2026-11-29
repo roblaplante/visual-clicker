@@ -27,7 +27,6 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -6016,11 +6015,6 @@ class BotService : Service() {
         // appui prolongé (2 s) sur ▶/⏸ : ferme l'application (arrête le bot et retire les boutons)
         val closeNow = Runnable {
             closed = true
-            try {
-                @Suppress("DEPRECATION")
-                val vib = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
-                vib.vibrate(android.os.VibrationEffect.createOneShot(300, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-            } catch (_: Exception) {}
             toast("Visual Clicker fermé")
             stopSelf()
         }
