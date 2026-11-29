@@ -193,6 +193,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(
             label(
                 "Une fois démarré, un bouton flottant ▶ apparaît : touchez-le pour lancer / mettre en pause " +
+                "(un appui de 2 secondes dessus ferme l'application) " +
                     "(glissez-le pour le déplacer). Le bouton ☰ en haut revient à ce menu. " +
                     "Pour tout arrêter, touchez la notification."
             )

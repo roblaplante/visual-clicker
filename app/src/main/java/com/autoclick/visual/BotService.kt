@@ -27,6 +27,7 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -6011,24 +6012,35 @@ class BotService : Service() {
         var touchX = 0f
         var touchY = 0f
         var moved = false
+        var closed = false
+        // appui prolongé (2 s) sur ▶/⏸ : ferme l'application (arrête le bot et retire les boutons)
+        val closeNow = Runnable {
+            closed = true
+            tv.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            toast("Visual Clicker fermé")
+            stopSelf()
+        }
         tv.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = lp.x; startY = lp.y
                     touchX = e.rawX; touchY = e.rawY
                     moved = false
+                    closed = false
+                    tv.postDelayed(closeNow, 2000)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (e.rawX - touchX).toInt()
                     val dy = (e.rawY - touchY).toInt()
-                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
+                    if (abs(dx) > 12 || abs(dy) > 12) { moved = true; tv.removeCallbacks(closeNow) }
                     if (moved) {
                         lp.x = startX + dx
                         lp.y = startY + dy
                         wm.updateViewLayout(tv, lp)
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) toggle(tv)
+                MotionEvent.ACTION_UP -> { tv.removeCallbacks(closeNow); if (!moved && !closed) toggle(tv) }
+                MotionEvent.ACTION_CANCEL -> tv.removeCallbacks(closeNow)
             }
             true
         }
