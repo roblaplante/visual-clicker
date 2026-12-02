@@ -3060,6 +3060,8 @@ class BotService : Service() {
     private var shopLastSlot = -1
     private var shopDlgW = 0.0
     private var shopCheckDone = false
+    private var shopRefreshSig = ""   // lecture des 6 cases au moment de l'actualisation
+    private var shopRefreshAt = 0L
     private val shopVerify = HashSet<Int>()
     private var shopDlgFirst = 0L
     private var shopDlgRetry = 0
@@ -3223,6 +3225,12 @@ class BotService : Service() {
         shopReads = reads
         val sig = reads.joinToString("|") { "${it.first}${it.second}" }
         if (sig != shopSig) { shopSig = sig; return } // on attend deux lectures identiques (fin des animations)
+        if (shopRefreshAt != 0L) {
+            // juste après une actualisation, le bouton devient orange tout de suite mais les cartes mettent parfois plusieurs
+            // secondes à changer : on ne décide rien (surtout pas « fin ») tant qu'on voit encore les anciennes cartes
+            if (sig == shopRefreshSig && now - shopRefreshAt < 8_000L) return
+            shopRefreshAt = 0L
+        }
 
         fun blocked(i: Int) = (reads[i].first == 'g' && reads[i].second > 65 && reads[i].second != 600) ||
             (shopSkipSig[i].isNotEmpty() && shopSkipSig[i] == shopSigOf(i))
@@ -3289,6 +3297,8 @@ class BotService : Service() {
                 shopCheckDone = false
                 shopVerify.clear()
                 shopWaitUntil = now + 1500
+                shopRefreshSig = sig
+                shopRefreshAt = now
                 clickRef(895.0, 475.0, "daily : Marchand : 6 cases bloquées (${reads.joinToString(" ") { shopDesc(it) }}), actualisation gratuite n° $dailyBtn")
             } else if (now - dailyStepAt > 3_000L) {
                 log("daily : Marchand : bouton d'actualisation non reconnu (vert $green, orange $orange)")
@@ -3313,6 +3323,8 @@ class BotService : Service() {
     private var mySig = ""
     private var myUnknownAt = 0L
     private var myTabTries = 0
+    private var myRefreshThumb: ByteArray? = null // aspect des cartes au moment de l'actualisation
+    private var myRefreshAt = 0L
     private var myDotSince = 0L
     private val myClicks = HashMap<Int, Int>()
     private val mySkip = HashSet<Int>()
@@ -3327,8 +3339,32 @@ class BotService : Service() {
         dailyStep = 6
         myState = 0; myRefresh = 0; myBuys = 0; myStartAt = now; myWaitUntil = 0L; mySig = ""
         myUnknownAt = 0L; myTabTries = 0; myDotSince = 0L
+        myRefreshThumb = null; myRefreshAt = 0L
         myClicks.clear(); mySkip.clear()
         dailyIdleAt = now
+    }
+
+    /** Miniature 16×16 en gris d'une zone (référence 1080 px) : sert à voir si les cartes ont changé. */
+    private fun cardThumb(rgb: Mat, x0: Int, y0: Int, x1: Int, y1: Int): ByteArray {
+        val sc = rgb.cols() / 1080.0
+        val ax = (x0 * sc).toInt().coerceIn(0, rgb.cols() - 2)
+        val ay = (y0 * sc).toInt().coerceIn(0, rgb.rows() - 2)
+        val bw = ((x1 - x0) * sc).toInt().coerceAtMost(rgb.cols() - ax).coerceAtLeast(1)
+        val bh = ((y1 - y0) * sc).toInt().coerceAtMost(rgb.rows() - ay).coerceAtLeast(1)
+        val g = Mat()
+        Imgproc.cvtColor(Mat(rgb, Rect(ax, ay, bw, bh)), g, Imgproc.COLOR_RGB2GRAY)
+        val t = Mat()
+        Imgproc.resize(g, t, Size(16.0, 16.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        val a = ByteArray(256)
+        t.get(0, 0, a)
+        g.release(); t.release()
+        return a
+    }
+
+    private fun thumbDiff(a: ByteArray, b: ByteArray): Double {
+        var d = 0
+        for (i in a.indices) d += Math.abs((a[i].toInt() and 255) - (b[i].toInt() and 255))
+        return d.toDouble() / a.size
     }
 
     private fun redDot(rgb: Mat, x0: Int, y0: Int, x1: Int, y1: Int): Double =
@@ -3377,6 +3413,16 @@ class BotService : Service() {
                 val orange = colorRect(rgb, 760, 510, 1030, 600, Scalar(8.0, 150.0, 180.0), Scalar(25.0, 255.0, 255.0))
                 val sig = "${frees.joinToString(",")}|${(green * 10).toInt()}|${(orange * 10).toInt()}"
                 if (sig != mySig) { mySig = sig; return } // deux lectures identiques (fin des animations)
+                if (myRefreshAt != 0L) {
+                    // après une actualisation les cartes mettent un moment à changer (le bouton, lui, change tout de suite) :
+                    // on attend de voir de nouvelles cartes avant de conclure quoi que ce soit
+                    val old = myRefreshThumb
+                    val changed = old == null || thumbDiff(old, cardThumb(rgb, 40, 735, 1040, 2000)) > 2.0
+                    if (!changed && now - myRefreshAt < 8_000L) return
+                    myRefreshAt = 0L
+                    mySig = ""
+                    return // une lecture de plus sur les nouvelles cartes avant d'agir
+                }
                 val free = frees.firstOrNull { it !in mySkip }
                 if (free != null) {
                     myUnknownAt = 0L
@@ -3400,6 +3446,8 @@ class BotService : Service() {
                     mySkip.clear(); myClicks.clear()
                     mySig = ""
                     myWaitUntil = now + 2_000L
+                    myRefreshThumb = cardThumb(rgb, 40, 735, 1040, 2000)
+                    myRefreshAt = now
                     clickRef(895.0, 552.0, "marchand : mystère : plus de case gratuite, actualisation gratuite n° $myRefresh")
                     return
                 }
