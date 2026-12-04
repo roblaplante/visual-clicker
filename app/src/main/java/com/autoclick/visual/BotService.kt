@@ -4576,6 +4576,7 @@ class BotService : Service() {
     // Recherche du bon montant : « montant de départ », puis par centaines, puis par dizaines (voir healLearn).
     private var healAmt = 500
     private var healStep = 100
+    private var healLocked = false // montant « sûr » retenu : on ne le touche plus tant qu'un lot ne demande pas d'accélérateurs
     private var healStable = 0 // lots réussis de suite au montant trouvé
     private var healOkMax = -1
     private var healBadMin = Int.MAX_VALUE
@@ -4623,7 +4624,8 @@ class BotService : Service() {
         healBatches = 0; healLastN = -1; healZeroSeen = 0
         healAmt = getSharedPreferences("cfg", MODE_PRIVATE).getInt("healQty", 500).coerceIn(10, 173_400)
         // départ sur la dernière bonne valeur enregistrée : on affine par petits pas au lieu de remonter par centaines
-        healStep = if (getSharedPreferences("cfg", MODE_PRIVATE).getInt("healBest", 0) == healAmt) 10 else 100
+        val savedBest = getSharedPreferences("cfg", MODE_PRIVATE).getInt("healBest", 0)
+        healLocked = savedBest > 0 && savedBest == healAmt
         healStep = 100; healStable = 0; healOkMax = -1; healBadMin = Int.MAX_VALUE; healUsed = 0; healBatchBad = false
         healAccelTries = 0; healAccelAt = 0L; healWinAt = 0L; healWinTries = 0; healChkClicked = false
         healT0 = -1; healSampT = -1; healSampAt = 0L; healCalc = -1; healFieldBelief = -1; healRow = 0
@@ -4879,7 +4881,7 @@ class BotService : Service() {
             return
         }
         if (field != null && field == want) healFieldBelief = want
-        if (now - healSoignerAt < 3_000L) return
+        if (now - healSoignerAt < 1_500L) return
         if (++healSoignerTries > 3) { healStop("« Soigner » sans effet (ressources insuffisantes ?), arrêt"); return }
         healSoignerAt = now
         healNAtClick = n ?: -1
@@ -4924,6 +4926,9 @@ class BotService : Service() {
      * on repart par centaines.
      */
     /** Dernière valeur passée sans accélérateurs : gardée dans l'appli et reprise comme montant de départ au prochain lancement. */
+    /** Valeur sûre : un peu en dessous de ce qui passe tout juste (l'aide des alliés varie d'un lot à l'autre). */
+    private fun healSafe(x: Int): Int = maxOf(10, (x * 93 / 100) / 5 * 5)
+
     private fun healSaveBest(used: Int) {
         if (used < 10) return
         val sp = getSharedPreferences("cfg", MODE_PRIVATE)
@@ -4939,18 +4944,28 @@ class BotService : Service() {
                 // montant calculé d'après ce que l'aide des alliés a retiré : point de départ, puis on remonte par dizaines
                 // tant que l'aide suffit, sans jamais retenter un montant qui a échoué (le nombre d'alliés en ligne varie un peu)
                 // un montant déjà passé sans accélérateurs reste un bon plancher : le calcul (lecture juste après « Aide ») est plutôt un minimum
-                val good = if (healOkMax in 1 until used) healOkMax else -1
-                healAmt = maxOf(10, maxOf(good, minOf(healCalc, healBadMin - 1)))
+                // valeur sûre : le montant calculé moins une marge (le nombre d'alliés qui aident varie), puis on ne la touche plus
+                healAmt = healSafe(healCalc)
+                healBadMin = Int.MAX_VALUE // plus de borne : la valeur sûre fait foi (les conditions ont pu changer depuis un ancien échec)
                 healOkMax = -1
                 healStable = 0
                 healStep = 10
-                log("soigner : $used soldats : trop pour l'aide des alliés ; montant calculé $healCalc, reprise à $healAmt")
+                healLocked = true
+                log("soigner : $used soldats : trop pour l'aide des alliés ; montant calculé $healCalc, valeur sûre retenue : $healAmt")
             } else {
+                healLocked = false
                 healAmt = if (healOkMax in 1 until used) healOkMax else maxOf(10, used - healStep)
                 log("soigner : $used soldats : trop pour l'aide des alliés ; prochain montant $healAmt (pas $healStep)")
             }
             healCalc = -1
         } else {
+            if (healLocked) {
+                // valeur sûre déjà retenue : on reste dessus, sans sonder plus haut
+                healOkMax = maxOf(healOkMax, used)
+                healSaveBest(used)
+                log("soigner : $used soldats : suffisant (valeur sûre, inchangée)")
+                return
+            }
             if (used >= healBadMin) { healBadMin = Int.MAX_VALUE; healStep = 100 }
             healOkMax = maxOf(healOkMax, used)
             if (used >= healAmt) {
@@ -4967,7 +4982,7 @@ class BotService : Service() {
                     }
                 }
             }
-            healSaveBest(used)
+            healSaveBest(healSafe(used))
             log("soigner : $used soldats : suffisant ; prochain montant $healAmt (pas $healStep, bon jusqu'à ${healOkMax}, trop à partir de ${if (healBadMin == Int.MAX_VALUE) "?" else healBadMin.toString()})")
         }
     }
