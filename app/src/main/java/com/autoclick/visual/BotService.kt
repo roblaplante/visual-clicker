@@ -1109,6 +1109,8 @@ class BotService : Service() {
         farmTarget["PIERRE"] = gi("Pierre", 1).coerceIn(0, 6)
         farmTarget["FER"] = gi("Fer", if (n == 6) 2 else 1).coerceIn(0, 6)
         farmCap = marchTotal
+        planAdjusted = false // sinon, au 2e lancement, le plan n'est jamais corrigé après la vérification du grand
+        planTries = 0
         resetGrandCheck()
         buildPlan(null)
     }
