@@ -4842,10 +4842,21 @@ class BotService : Service() {
         val ocrField = rows[healRow]
         // Le jeu garde la quantité d'un lot à l'autre : on se fie à ce que nous y avons tapé ; la lecture peut perdre un chiffre (« 560 » lu « 60 »).
         val known = healFieldBelief > 0
-        val field: Int? = when {
+        // Durée affichée sur le bouton « Soigner » : ≈ 3,004 s par soldat, elle départage une lecture du champ douteuse
+        // (« 99 » lu « 66 » : même nombre de chiffres, donc pas un chiffre perdu).
+        val dur = ocrRefWhite(rgb, 700, 1815, 915, 1885).replace("\n", " ").trim()
+        val durS = healParseTime(dur) ?: -1
+        var field: Int? = when {
             ocrField == null -> if (known) healFieldBelief else null
             known && healFieldSane(ocrField, healFieldBelief) -> healFieldBelief
             else -> ocrField
+        }
+        if (known && field != null && field != healFieldBelief && durS > 0) {
+            val eff0 = durS / 3.004
+            if (Math.abs(eff0 - healFieldBelief) <= maxOf(2.0, healFieldBelief * 0.03)) {
+                if (healTypeTries == 0) log("soigner : champ lu $field mais la durée « $dur » correspond bien à $healFieldBelief : lecture ignorée")
+                field = healFieldBelief
+            }
         }
         if (healTypeTries < 3 && field != null && field != want) {
             healTypeTries++
@@ -4872,9 +4883,9 @@ class BotService : Service() {
         if (++healSoignerTries > 3) { healStop("« Soigner » sans effet (ressources insuffisantes ?), arrêt"); return }
         healSoignerAt = now
         healNAtClick = n ?: -1
-        healUsed = field ?: want
-        val dur = ocrRefWhite(rgb, 700, 1815, 915, 1885).replace("\n", " ").trim()
-        healT0 = healParseTime(dur) ?: -1
+        // trois saisies sans que la lecture suive : on a bien tapé « want » (le clavier l'a confirmé), la lecture se trompe
+        healUsed = if (healTypeTries >= 3 && healFieldBelief == want) want else (field ?: want)
+        healT0 = durS
         // Garde-fou : la durée du lot est proportionnelle au nombre de soldats réellement soignés (≈ 3,004 s chacun). Si elle est
         // bien plus courte que le champ le laisse croire (champ plafonné, mauvaise ligne), on se fie à la durée.
         if (healT0 > 0) {
