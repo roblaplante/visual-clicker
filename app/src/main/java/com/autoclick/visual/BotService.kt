@@ -6101,7 +6101,7 @@ class BotService : Service() {
                     touchX = e.rawX; touchY = e.rawY
                     moved = false
                     closed = false
-                    tv.postDelayed(closeNow, 2000)
+                    tv.postDelayed(closeNow, 1000)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (e.rawX - touchX).toInt()
