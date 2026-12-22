@@ -5785,9 +5785,18 @@ class BotService : Service() {
                     clickRef(945.0, 2240.0, "daily : point rouge sur le coffre : ouverture du Trésor d'Allié")
                 }
                 else -> {
-                    lastClick = now
-                    backArrow()
-                    dailyTaskDone("Aventure Animalière")
+                    // couleurs non reconnues (interface modifiée ?) : on tente par le texte du gros bouton avant de renoncer
+                    val btn = ocrRef(rgb, 250, 1985, 830, 2100)
+                    if (dailyBtn < 8 && ("cup" in btn || "claim" in btn)) {
+                        dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : bouton « Récupérer » lu par le texte")
+                    } else if (dailyBtn < 8 && ("chass" in btn || "hunt" in btn)) {
+                        dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : bouton « Chasser » lu par le texte")
+                    } else {
+                        log("daily : Aventure Animalière : rien à faire reconnu (vert ${"%.2f".format(green)}, cyan ${"%.2f".format(cyan)}, texte du bouton « ${btn.replace("\n", " ").trim()} », entête « ${hdr.replace("\n", " ").trim()} »)")
+                        lastClick = now
+                        backArrow()
+                        dailyTaskDone("Aventure Animalière")
+                    }
                 }
             }
         }
@@ -6079,7 +6088,7 @@ class BotService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = size + (6 * resources.displayMetrics.density).toInt() // en haut à gauche, à droite du bouton ☰
-            y = 150 // même hauteur que ☰ : ne masque ni les pins ni le panneau des marches
+            y = 185 // même hauteur que ☰, un peu plus bas (nouvelle barre d'icônes en haut à gauche) : ne masque ni les pins ni le panneau des marches
         }
 
         var startX = 0
@@ -6148,7 +6157,7 @@ class BotService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0
-            y = 150
+            y = 185
         }
         wm.addView(tv, lp)
         menuBtn = tv
