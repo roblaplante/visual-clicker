@@ -5729,6 +5729,8 @@ class BotService : Service() {
      * écran « Récompenses » (appui n'importe où), puis, s'il y a un point rouge sur le coffre en bas à droite :
      * Trésor d'Allié > Récupérer Tout > récompenses > clic dans le vide ; sinon flèche bleue en haut à gauche.
      */
+    private var aventureNoneSince = 0L // premier instant où l'écran de l'Aventure est lu sans bouton reconnu
+
     private fun detectAventure(rgb: Mat, now: Long) {
         if (now - dailyIdleAt > 10_000L) {
             log("daily : Aventure Animalière abandonnée (10 s sans écran reconnu)")
@@ -5778,13 +5780,19 @@ class BotService : Service() {
             val green = colorFrac(rgb, 540.0, 2040.0, Scalar(55.0, 100.0, 120.0), Scalar(85.0, 255.0, 255.0))
             val cyan = colorFrac(rgb, 540.0, 2040.0, Scalar(86.0, 60.0, 120.0), Scalar(105.0, 255.0, 255.0))
             when {
-                green >= 0.25 && dailyBtn < 8 -> { dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : Récupérer Tout") }
-                cyan >= 0.25 && dailyBtn < 8 -> { dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : Tout chasser") }
+                green >= 0.25 && dailyBtn < 8 -> { aventureNoneSince = 0L; dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : Récupérer Tout") }
+                cyan >= 0.25 && dailyBtn < 8 -> { aventureNoneSince = 0L; dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : Tout chasser") }
                 redDotOnTreasure(rgb) && dailyStep < 3 -> { // 3 ouvertures au plus : évite de tourner en boucle
+                    aventureNoneSince = 0L
                     dailyStep++
                     clickRef(945.0, 2240.0, "daily : point rouge sur le coffre : ouverture du Trésor d'Allié")
                 }
                 else -> {
+                    // L'entête s'affiche avant les boutons (animation d'ouverture) : on laisse 4 s pour qu'ils apparaissent
+                    // avant de conclure qu'il n'y a rien à faire.
+                    if (aventureNoneSince == 0L) aventureNoneSince = now
+                    if (now - aventureNoneSince < 4_000L) return
+                    aventureNoneSince = 0L
                     // couleurs non reconnues (interface modifiée ?) : on tente par le texte du gros bouton avant de renoncer
                     val btn = ocrRef(rgb, 250, 1985, 830, 2100)
                     if (dailyBtn < 8 && ("cup" in btn || "claim" in btn)) {
