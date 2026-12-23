@@ -2029,7 +2029,11 @@ class BotService : Service() {
                     dropSeenAt = now
                     dailyIdleAt = now
                     dailyStepAt = now
-                    clickRef(335.0, rowY + 21, "daily : $key : clic sur le texte de la tâche") // le texte déclenche comme la coche
+                    if (key == "aventure") {
+                        clickRef(607.0, rowY + 21, "daily : $key : clic sur la flèche bleue de la ligne")
+                    } else {
+                        clickRef(335.0, rowY + 21, "daily : $key : clic sur le texte de la tâche") // le texte déclenche comme la coche
+                    }
                     launched = true
                     break
                 }
