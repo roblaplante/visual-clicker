@@ -5819,14 +5819,29 @@ class BotService : Service() {
                     if (aventureNoneSince == 0L) aventureNoneSince = now
                     if (now - aventureNoneSince < 4_000L) return
                     aventureNoneSince = 0L
-                    // couleurs non reconnues (interface modifiée ?) : on tente par le texte du gros bouton avant de renoncer
+                    // Bouton plein vert/cyan ailleurs que prévu (interface modifiée ?) : on le cherche dans tout le bas de l'écran
+                    val fb = findBigButton(rgb)
+                    // couleurs non reconnues : on tente par le texte du gros bouton avant de renoncer
                     val btn = ocrRef(rgb, 250, 1985, 830, 2100)
-                    if (dailyBtn < 8 && ("cup" in btn || "claim" in btn)) {
+                    if (dailyBtn < 8 && fb != null) {
+                        dailyBtn++
+                        clickRef(fb.first, fb.second, "daily : Aventure Animalière : bouton ${fb.third} trouvé en (${fb.first.toInt()}, ${fb.second.toInt()})")
+                    } else if (dailyBtn < 8 && ("cup" in btn || "claim" in btn)) {
                         dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : bouton « Récupérer » lu par le texte")
                     } else if (dailyBtn < 8 && ("chass" in btn || "hunt" in btn)) {
                         dailyBtn++; clickRef(540.0, 2040.0, "daily : Aventure Animalière : bouton « Chasser » lu par le texte")
                     } else {
                         log("daily : Aventure Animalière : rien à faire reconnu (vert ${"%.2f".format(green)}, cyan ${"%.2f".format(cyan)}, texte du bouton « ${btn.replace("\n", " ").trim()} », entête « ${hdr.replace("\n", " ").trim()} »)")
+                        // diagnostic : tous les textes lus dans le bas de l'écran, avec leur position
+                        val sc = rgb.cols() / 1080.0
+                        val dy0 = (1100 * sc).toInt()
+                        val dy1 = minOf((2330 * sc).toInt(), rgb.rows())
+                        if (dy1 > dy0) {
+                            val seen = ocrLines(Mat(rgb, Rect(0, dy0, rgb.cols(), dy1 - dy0)), false)
+                                .take(10).joinToString(" | ") { "${it.text.replace("\n", " ").trim()} @(${(it.cx / sc).toInt()},${((dy0 + it.cy) / sc).toInt()})" }
+                            log("daily : Aventure Animalière : textes lus dans le bas de l'écran : ${if (seen.isEmpty()) "aucun" else seen}")
+                        }
+                        dailyAttempts["aventure"] = 2 // revenir dans l'écran dans les secondes qui suivent ne changerait rien
                         lastClick = now
                         backArrow()
                         dailyTaskDone("Aventure Animalière")
@@ -5834,6 +5849,47 @@ class BotService : Service() {
                 }
             }
         }
+    }
+
+    /**
+     * Cherche un gros bouton plein (vert « Récupérer Tout » ou cyan « Tout chasser ») dans tout le bas de l'écran :
+     * rectangle plein d'environ 250 à 750 px de large. Renvoie (x, y, couleur) en coordonnées de référence.
+     */
+    private fun findBigButton(rgb: Mat): Triple<Double, Double, String>? {
+        val sc = rgb.cols() / 1080.0
+        val y0 = (1100 * sc).toInt()
+        val y1 = minOf((2330 * sc).toInt(), rgb.rows())
+        if (y1 <= y0) return null
+        val hsv = Mat()
+        Imgproc.cvtColor(Mat(rgb, Rect(0, y0, rgb.cols(), y1 - y0)), hsv, Imgproc.COLOR_RGB2HSV)
+        var best: Triple<Double, Double, String>? = null
+        var bestArea = 0.0
+        val ranges = listOf(
+            Triple("vert", Scalar(55.0, 100.0, 120.0), Scalar(85.0, 255.0, 255.0)),
+            Triple("cyan", Scalar(86.0, 60.0, 120.0), Scalar(105.0, 255.0, 255.0))
+        )
+        for ((name, lo, hi) in ranges) {
+            val m = Mat()
+            Core.inRange(hsv, lo, hi, m)
+            val labels = Mat()
+            val stats = Mat()
+            val cent = Mat()
+            val n = Imgproc.connectedComponentsWithStats(m, labels, stats, cent)
+            for (i in 1 until n) {
+                val left = stats.get(i, Imgproc.CC_STAT_LEFT)[0]
+                val top = stats.get(i, Imgproc.CC_STAT_TOP)[0]
+                val bw = stats.get(i, Imgproc.CC_STAT_WIDTH)[0] / sc
+                val bh = stats.get(i, Imgproc.CC_STAT_HEIGHT)[0] / sc
+                val area = stats.get(i, Imgproc.CC_STAT_AREA)[0] / (sc * sc)
+                if (bw in 250.0..750.0 && bh in 60.0..200.0 && area / (bw * bh) >= 0.65 && area > bestArea) {
+                    bestArea = area
+                    best = Triple((left / sc) + bw / 2, ((y0 + top) / sc) + bh / 2, name)
+                }
+            }
+            m.release(); labels.release(); stats.release(); cent.release()
+        }
+        hsv.release()
+        return best
     }
 
     // ---------- Mode Hunt (chasses de Terreur par ralliement) ----------
