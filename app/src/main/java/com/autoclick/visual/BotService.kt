@@ -564,7 +564,7 @@ class BotService : Service() {
         run {
             val sc = img.width / 1080.0
             panelY0 = (380 * sc).toInt().coerceAtMost(img.height - 2)
-            val py1 = minOf((1010 * sc).toInt(), img.height)
+            val py1 = minOf((1080 * sc).toInt(), img.height)
             val px1 = minOf((372 * sc).toInt(), img.width)
             lastPanel?.release()
             lastPanel = Mat(rgba, Rect(0, panelY0, px1, py1 - panelY0)).clone()
@@ -1820,7 +1820,7 @@ class BotService : Service() {
                         bonusBuys = 0
                         bonusAsk = 0
                         bonusBarAt = 0L
-                        clickRef(70.0, 240.0, "daily : Bonus de collecte : ${if (forced) "icône présente mais visite forcée (plage $bonusFrom h-$bonusTo h)" else "icône absente"} (corrélation ${"%.2f".format(corr)}), ouverture de Revenu de la Ville")
+                        clickRef(52.0, 288.0, "daily : Bonus de collecte : ${if (forced) "icône présente mais visite forcée (plage $bonusFrom h-$bonusTo h)" else "icône absente"} (corrélation ${"%.2f".format(corr)}), ouverture de Revenu de la Ville")
                         return
                     }
                 }
@@ -1837,7 +1837,7 @@ class BotService : Service() {
                     banqueTries = 0
                     banqueTries2 = 0
                     banquePlus = 0
-                    clickRef(65.0, 150.0, "daily : Banquet Gastronomique : plage horaire ($bonusFrom h-$bonusTo h), ouverture du profil")
+                    clickRef(65.0, 235.0, "daily : Banquet Gastronomique : plage horaire ($bonusFrom h-$bonusTo h), clic sur la barre d'énergie (sous la photo de profil)")
                     return
                 }
                 if (cityVisible && (dailyAttempts["ordres"] ?: 0) < 2 && redDotOnOrders(rgb)) {
@@ -4151,11 +4151,16 @@ class BotService : Service() {
      * si le bouton vert « Récupérer » du Banquet Gastronomique (première ligne) ou de l'Étreinte Réconfortante (deuxième)
      * est là, on le touche (pas d'écran de récompense) ; sinon (minuteur gris) rien > croix de la fenêtre > flèche bleue du profil > ville.
      */
+    private fun cityBarVisible(rgb: Mat): Boolean {
+        val barText = ocrRef(rgb, 0, 2270, 1080, 2335)
+        return listOf("conqu", "héros", "heros", "magasin", "alliance", "monde", "ville").count { it in barText } >= 2
+    }
+
     private fun detectBanquet(rgb: Mat, now: Long) {
         if (now - dailyIdleAt > 10_000L) {
             log("daily : Banquet Gastronomique abandonné (10 s sans écran reconnu)")
             lastClick = now
-            backArrow()
+            if (!cityBarVisible(rgb)) backArrow() // sur la ville, la flèche du haut ouvrirait le profil
             dailyAttempts["banquet"] = 2
             dailyState = "OPEN"
             dailyTries = 0
@@ -4212,7 +4217,14 @@ class BotService : Service() {
                 dailyStepAt = now
                 clickRef(350.0, 2090.0, "daily : Banquet Gastronomique : clic sur le « + » de l'endurance")
             }
-            else -> {}
+            else -> {
+                // la fenêtre a été fermée par sa croix et on est directement revenu sur la ville (plus de passage par le profil)
+                if (dailyStep >= 2 && now - dailyStepAt > 1_200L && cityBarVisible(rgb)) {
+                    lastClick = now
+                    dailyAttempts["banquet"] = 2
+                    dailyTaskDone("Banquet Gastronomique")
+                }
+            }
         }
     }
 
@@ -4241,9 +4253,9 @@ class BotService : Service() {
         val t = farm["bonus_collecte"] ?: return 1.0
         val f = screen.cols() / 1080.0
         val x0 = (90 * f).toInt()
-        val y0 = (222 * f).toInt()
+        val y0 = (250 * f).toInt() // barre d'icônes en haut à gauche : descendue d'environ 28 px depuis l'arrivée de la barre d'énergie
         val x1 = minOf((720 * f).toInt(), screen.cols())
-        val y1 = minOf((300 * f).toInt(), screen.rows())
+        val y1 = minOf((335 * f).toInt(), screen.rows())
         if (x1 - x0 < t.cols() || y1 - y0 < t.rows()) return 1.0
         val sub = Mat(screen, Rect(x0, y0, x1 - x0, y1 - y0))
         return matchBest(sub, t)?.maxVal ?: 1.0
@@ -6076,7 +6088,7 @@ class BotService : Service() {
     // ---------- Bouton flottant ----------
 
     private fun addOverlay() {
-        val size = (44 * resources.displayMetrics.density).toInt()
+        val size = (34 * resources.displayMetrics.density).toInt()
         val tv = TextView(this).apply {
             text = "▶"
             textSize = 18f
@@ -6096,7 +6108,7 @@ class BotService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = size + (6 * resources.displayMetrics.density).toInt() // en haut à gauche, à droite du bouton ☰
-            y = 185 // même hauteur que ☰, un peu plus bas (nouvelle barre d'icônes en haut à gauche) : ne masque ni les pins ni le panneau des marches
+            y = 223 // même hauteur que ☰, sous la barre d'énergie et la flèche du bonus (en haut à gauche), au-dessus du panneau des marches
         }
 
         var startX = 0
@@ -6144,7 +6156,7 @@ class BotService : Service() {
 
     /** Petit bouton ☰ en haut de l'écran : arrête le bot et revient au menu de l'application. */
     private fun addMenuButton() {
-        val size = (44 * resources.displayMetrics.density).toInt()
+        val size = (34 * resources.displayMetrics.density).toInt()
         val tv = TextView(this).apply {
             text = "☰"
             textSize = 20f
@@ -6165,7 +6177,7 @@ class BotService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0
-            y = 185
+            y = 223
         }
         wm.addView(tv, lp)
         menuBtn = tv
