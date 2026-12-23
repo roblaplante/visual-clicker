@@ -1309,7 +1309,8 @@ class BotService : Service() {
         }
         if (checkGrand(screen, rgb, now)) return
         if (!planAdjusted && farmIdx == 0) {
-            if (farmMatch(screen, "loupe", 0.85) != null || farmMatch(screen, "rechercher", 0.8) != null) {
+            if (farmMatch(screen, "loupe", 0.85) != null || farmMatch(screen, "rechercher", 0.8) != null ||
+                farmMatch(screen, "tile_terreur", 0.8) != null) {
                 val used = usedMarches(screen)
                 val active = readActive(screen, used)
                 planTries++
@@ -1407,11 +1408,19 @@ class BotService : Service() {
         if (searchedAt > 0L && now - searchedAt < 9_000L) return
         // 5) liste de tuiles ouverte
         val mr = farmMatch(screen, "rechercher", 0.8)
-        if (mr != null) {
+        // La liste est aussi ouverte quand la tuile sélectionnée n'est pas une recherche classique
+        // (ex. « Rebelle Élite » : bouton « Trouver le Rebelle Élite ») : on la reconnaît alors à la tuile Terreur.
+        val listUp = mr != null || farmMatch(screen, "tile_terreur", 0.8) != null
+        if (listUp) {
             if (tileClickedIdx == farmIdx) {
-                val (x, y) = farmCenter("rechercher", mr)
-                searchedAt = now
-                farmClick(x, y, "farm : clic Rechercher pour $task")
+                if (mr != null) {
+                    val (x, y) = farmCenter("rechercher", mr)
+                    searchedAt = now
+                    farmClick(x, y, "farm : clic Rechercher pour $task")
+                } else if (now - lastClick > 3_000L) {
+                    tileClickedIdx = -1
+                    log("farm : bouton Rechercher absent après le clic sur la tuile, nouvel essai")
+                }
             } else {
                 selectTile(screen, task, now)
             }
@@ -1422,8 +1431,13 @@ class BotService : Service() {
         if (ml != null) {
             val (x, y) = farmCenter("loupe", ml)
             farmClick(x, y, "farm : clic loupe")
+        } else if (now - lastClick > 15_000L && now - farmIdleLogAt > 20_000L) {
+            farmIdleLogAt = now
+            log("farm : écran non reconnu depuis 15 s (ni loupe, ni liste de tuiles, ni fenêtre connue)")
         }
     }
+
+    private var farmIdleLogAt = 0L
 
     /** Repère la rangée de tuiles (pas fixe ~236 px) et touche celle de la tâche ; fait défiler si besoin. */
     private fun selectTile(screen: Mat, task: String, now: Long) {
@@ -5932,13 +5946,14 @@ class BotService : Service() {
         if (huntSearchedAt > 0L && now - huntSearchedAt < 9_000L) return
         // 5) liste de tuiles ouverte
         val mk = farmMatch(screen, "rechercher", 0.8)
-        if (mk != null) {
+        val mt = farmMatch(screen, "tile_terreur", 0.8)
+        // Liste ouverte même si une autre tuile est sélectionnée (ex. « Rebelle Élite », bouton « Trouver… »)
+        if (mk != null || mt != null) {
             val used = usedMarches(screen)
             if (used >= marchTotal) {
                 huntWait(used, now)
                 return
             }
-            val mt = farmMatch(screen, "tile_terreur", 0.8)
             // Terreur est sélectionnée si « Rejoindre Auto. » est visible (mais son icône change quand il tourne,
             // avec un minuteur) ou si les quatre coins orange de sélection entourent la tuile.
             val selected = farmMatch(screen, "rejoindre_auto", 0.8) != null ||
@@ -5955,6 +5970,7 @@ class BotService : Service() {
                 }
                 return
             }
+            if (mk == null) return // tuile Terreur choisie : on attend l'apparition du bouton Rechercher
             // Niveau maximum : si le bouton « + » du curseur est encore actif (cyan), on le touche.
             val (rx, ry) = farmCenter("rechercher", mk)
             val sc = w / 1080.0
