@@ -1816,6 +1816,16 @@ class BotService : Service() {
                 if (++dailyTries > 20) { dailyFinish("menu de gauche introuvable"); return }
                 // Avant chaque tentative : l'icône « Ordres » (balance, en bas à droite) a-t-elle un point rouge ?
                 val barText = ocrRef(rgb, 0, 2270, 1080, 2335)
+                // « Mon île » a la même barre du bas que la ville (sauf « Ville » au lieu de « Monde ») : on ne la prend pas pour la ville
+                // (le clic du bonus de collecte tombait sur le compteur de prospérité et ouvrait l'Île de la Prospérité).
+                val islandTitle = ocrRef(rgb, 130, 90, 500, 200)
+                val onMyIsland = "ville" in barText && "monde" !in barText && "mon" in islandTitle && "le" in islandTitle
+                if (onMyIsland) {
+                    lastClick = now
+                    backArrow()
+                    log("daily : sur « Mon île » (pas la ville) : flèche retour")
+                    return
+                }
                 val cityVisible = listOf("conqu", "héros", "heros", "magasin", "alliance", "monde").count { it in barText } >= 2
                 // Tout premier préambule : bonus de vitesse de collecte (icône du chariot à droite de la flèche, en haut à gauche)
                 if (cityVisible && (dailyAttempts["bonus"] ?: 0) < 2) {
@@ -2545,8 +2555,9 @@ class BotService : Service() {
      * dailyStep : 1 = gouttes, 10 = Conquête ouverte, 20 = on sort.
      */
     private fun detectFontaine(screen: Mat, rgb: Mat, now: Long) {
-        if (now - dailyIdleAt > 10_000L) {
-            log("daily : Fontaine Vitale abandonnée (10 s sans écran reconnu)")
+        // les îles d'amis mettent parfois longtemps à s'afficher (réseau) : 25 s de patience pendant le parcours des îles
+        if (now - dailyIdleAt > (if (fontPhase > 0) 25_000L else 10_000L)) {
+            log("daily : Fontaine Vitale abandonnée (${if (fontPhase > 0) 25 else 10} s sans écran reconnu)")
             lastClick = now
             backArrow()
             dailyState = "OPEN"
