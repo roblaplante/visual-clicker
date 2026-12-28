@@ -3920,10 +3920,11 @@ class BotService : Service() {
                 val head = ocrRef(rgb, 40, 385, 700, 470) + " " + ocrRefWhite(rgb, 40, 385, 700, 470)
                 if ("hebdo" in head || "hebd" in head) {
                     if (bqHebdoStep == 0) {
-                        val g = colorRect(rgb, 745, 1145, 950, 1235, Scalar(50.0, 90.0, 100.0), Scalar(90.0, 255.0, 255.0))
+                        // Le bouton n'est pas toujours à la même hauteur (1140 ou 1190 selon la version du jeu) : on le cherche
+                        val gb = findGreenBlob(rgb, 650, 850, 1010, 1500)
                         bqHebdoStep = 1
-                        if (g >= 0.4) {
-                            clickRef(845.0, 1190.0, "daily : Boutiques : Offre Hebdo : bouton vert « Gratuit »")
+                        if (gb != null) {
+                            clickRef(gb.first, gb.second, "daily : Boutiques : Offre Hebdo : bouton vert « Gratuit »")
                             bqWaitUntil = now + 2000L
                         } else {
                             log("daily : Boutiques : Offre Hebdo : pas de bouton vert (déjà pris), on passe au cristal bleu")
@@ -5853,6 +5854,39 @@ class BotService : Service() {
                 }
             }
         }
+    }
+
+    /** Bouton vert plein (environ 150-260 px sur 60-110) le plus haut dans la zone donnée (coordonnées de référence). */
+    private fun findGreenBlob(rgb: Mat, rx0: Int, ry0: Int, rx1: Int, ry1: Int): Pair<Double, Double>? {
+        val sc = rgb.cols() / 1080.0
+        val x0 = (rx0 * sc).toInt()
+        val y0 = (ry0 * sc).toInt()
+        val x1 = minOf((rx1 * sc).toInt(), rgb.cols())
+        val y1 = minOf((ry1 * sc).toInt(), rgb.rows())
+        if (x1 <= x0 || y1 <= y0) return null
+        val hsv = Mat()
+        Imgproc.cvtColor(Mat(rgb, Rect(x0, y0, x1 - x0, y1 - y0)), hsv, Imgproc.COLOR_RGB2HSV)
+        val m = Mat()
+        Core.inRange(hsv, Scalar(50.0, 90.0, 100.0), Scalar(90.0, 255.0, 255.0), m)
+        val labels = Mat()
+        val stats = Mat()
+        val cent = Mat()
+        val n = Imgproc.connectedComponentsWithStats(m, labels, stats, cent)
+        var best: Pair<Double, Double>? = null
+        var bestTop = Double.MAX_VALUE
+        for (i in 1 until n) {
+            val left = stats.get(i, Imgproc.CC_STAT_LEFT)[0]
+            val top = stats.get(i, Imgproc.CC_STAT_TOP)[0]
+            val bw = stats.get(i, Imgproc.CC_STAT_WIDTH)[0] / sc
+            val bh = stats.get(i, Imgproc.CC_STAT_HEIGHT)[0] / sc
+            val area = stats.get(i, Imgproc.CC_STAT_AREA)[0] / (sc * sc)
+            if (bw in 150.0..260.0 && bh in 60.0..110.0 && area / (bw * bh) >= 0.6 && top < bestTop) {
+                bestTop = top.toDouble()
+                best = Pair(((x0 + left) / sc) + bw / 2, ((y0 + top) / sc) + bh / 2)
+            }
+        }
+        hsv.release(); m.release(); labels.release(); stats.release(); cent.release()
+        return best
     }
 
     /**
