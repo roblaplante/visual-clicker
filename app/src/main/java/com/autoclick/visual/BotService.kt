@@ -1835,17 +1835,17 @@ class BotService : Service() {
                 val barText = ocrRef(rgb, 0, 2270, 1080, 2335)
                 // « Mon île » a la même barre du bas que la ville (sauf « Ville » au lieu de « Monde ») : on ne la prend pas pour la ville
                 // (le clic du bonus de collecte tombait sur le compteur de prospérité et ouvrait l'Île de la Prospérité).
-                val islandTitle = ocrRef(rgb, 130, 90, 500, 200)
-                val onMyIsland = "ville" in barText && "monde" !in barText && "mon" in islandTitle && "le" in islandTitle
-                if (onMyIsland) {
-                    lastClick = now
-                    backArrow()
-                    log("daily : sur « Mon île » (pas la ville) : flèche retour")
-                    return
-                }
                 if (onWorldMap(rgb)) {
                     lastClick = now
                     clickRef(975.0, 2290.0, "daily : carte du monde : retour à la ville (bouton « Ville »)")
+                    return
+                }
+                // Toute île (Mon île, île d'un ami...) a la barre du bas de la ville avec « Ville » à la place de « Monde » :
+                // ce n'est pas la ville, les clics du Daily (bonus, Ordres, languette) n'y servent à rien.
+                if ("ville" in barText && "monde" !in barText) {
+                    lastClick = now
+                    backArrow()
+                    log("daily : sur une île (barre « Ville »), pas dans la ville : flèche retour")
                     return
                 }
                 val cityVisible = listOf("conqu", "héros", "heros", "magasin", "alliance", "monde").count { it in barText } >= 2
@@ -2578,8 +2578,16 @@ class BotService : Service() {
      */
     private fun detectFontaine(screen: Mat, rgb: Mat, now: Long) {
         // les îles d'amis mettent parfois longtemps à s'afficher (réseau) : 25 s de patience pendant le parcours des îles
+        if (fontPhase == 2 && now - fontPhaseAt > 9_000L && now - lastClick > 2_000L && now >= fontWaitUntil) {
+            // clic sur un symbole de la liste sans île d'ami reconnue depuis 9 s : on note ce qu'on lit et on recule d'un écran
+            log("daily : Fontaine Vitale : écran non reconnu après le clic n° $fontListClicks (titre « ${ocrRef(rgb, 130, 90, 760, 200).trim()} », onglets « ${ocrRef(rgb, 0, 215, 1080, 320).trim()} », barre « ${ocrRef(rgb, 0, 2270, 1080, 2335).trim()} »), flèche retour")
+            fontPhaseAt = now
+            lastClick = now
+            backArrow()
+            return
+        }
         if (now - dailyIdleAt > (if (fontPhase > 0) 25_000L else 10_000L)) {
-            log("daily : Fontaine Vitale abandonnée (${if (fontPhase > 0) 25 else 10} s sans écran reconnu)")
+            log("daily : Fontaine Vitale abandonnée (${if (fontPhase > 0) 25 else 10} s sans écran reconnu ; phase $fontPhase, titre « ${ocrRef(rgb, 130, 90, 760, 200).trim()} », barre « ${ocrRef(rgb, 0, 2270, 1080, 2335).trim()} »)")
             lastClick = now
             backArrow()
             dailyState = "OPEN"
