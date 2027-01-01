@@ -2529,7 +2529,7 @@ class BotService : Service() {
             tapRewards("daily : Conquête : récompenses (bandeau jaune)")
             return true
         }
-        if (colorFrac(rgb, 540.0, 1635.0, green, greenHi) >= 0.25) {
+        if (colorFrac(rgb, 540.0, 1635.0, green, greenHi) >= 0.25 && isGreenButtonAt(rgb, 540.0, 1635.0)) {
             dailyIdleAt = now
             dailyStep = maxOf(dailyStep, 10)
             clickRef(540.0, 1635.0, "daily : Conquête : Revenu d'Inactivité : Récupérer")
@@ -5912,6 +5912,34 @@ class BotService : Service() {
                 }
             }
         }
+    }
+
+    /**
+     * Vrai si le point (coordonnées de référence) est dans un VRAI bouton vert : une tache verte de taille limitée
+     * (150-600 px sur 50-200) et bien remplie. L'herbe de la ville est aussi verte mais forme une tache énorme.
+     */
+    private fun isGreenButtonAt(rgb: Mat, x: Double, y: Double): Boolean {
+        val sc = rgb.cols() / 1080.0
+        val hsv = Mat()
+        Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
+        val m = Mat()
+        Core.inRange(hsv, Scalar(55.0, 100.0, 120.0), Scalar(85.0, 255.0, 255.0), m)
+        val labels = Mat()
+        val stats = Mat()
+        val cent = Mat()
+        val n = Imgproc.connectedComponentsWithStats(m, labels, stats, cent)
+        val px = (x * sc).toInt().coerceIn(0, rgb.cols() - 1)
+        val py = (y * sc).toInt().coerceIn(0, rgb.rows() - 1)
+        val id = labels.get(py, px)[0].toInt()
+        var ok = false
+        if (id in 1 until n) {
+            val bw = stats.get(id, Imgproc.CC_STAT_WIDTH)[0] / sc
+            val bh = stats.get(id, Imgproc.CC_STAT_HEIGHT)[0] / sc
+            val area = stats.get(id, Imgproc.CC_STAT_AREA)[0] / (sc * sc)
+            ok = bw in 150.0..600.0 && bh in 50.0..200.0 && area / (bw * bh) >= 0.5
+        }
+        hsv.release(); m.release(); labels.release(); stats.release(); cent.release()
+        return ok
     }
 
     /** Bouton vert plein (environ 150-260 px sur 60-110) le plus haut dans la zone donnée (coordonnées de référence). */
