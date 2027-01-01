@@ -416,7 +416,24 @@ class BotService : Service() {
     }
 
     private fun backArrow() {
+        // Sur la carte du monde, la photo de profil (en haut à gauche) ne mène plus nulle part : le retour se fait par « Ville »
+        if (mode == "daily" || mode == "marchand" || mode == "epreuves" || mode == "heal") {
+            val rgb = lastRgb
+            if (rgb != null && onWorldMap(rgb)) {
+                clickRef(975.0, 2290.0, "retour à la ville : bouton « Ville » (carte du monde)")
+                return
+            }
+        }
         ClickAccessibilityService.instance?.click((0.069 * w).toFloat(), (0.13 * w).toFloat())
+    }
+
+    /** Carte du monde : le dernier bouton de la barre du bas s'appelle « Ville » (il s'appelle « Monde » dans la ville) et il n'y a pas de titre d'île. */
+    private fun onWorldMap(rgb: Mat): Boolean {
+        val bar = ocrRef(rgb, 0, 2270, 1080, 2335)
+        if ("ville" !in bar || "monde" in bar) return false
+        if (listOf("conqu", "héros", "heros", "magasin", "alliance").count { it in bar } < 2) return false
+        val title = ocrRef(rgb, 130, 90, 500, 200)
+        return !("mon" in title && "le" in title) && "le de" !in title
     }
 
     /**
@@ -1824,6 +1841,11 @@ class BotService : Service() {
                     lastClick = now
                     backArrow()
                     log("daily : sur « Mon île » (pas la ville) : flèche retour")
+                    return
+                }
+                if (onWorldMap(rgb)) {
+                    lastClick = now
+                    clickRef(975.0, 2290.0, "daily : carte du monde : retour à la ville (bouton « Ville »)")
                     return
                 }
                 val cityVisible = listOf("conqu", "héros", "heros", "magasin", "alliance", "monde").count { it in barText } >= 2
@@ -4081,6 +4103,25 @@ class BotService : Service() {
     private val petNames = arrayOf("", "titan", "odeur", "roi") // lynx, bison (Poignée du Titan), lionne (Maîtrise des odeurs), lion (Cadeau du Roi)
     private val petLabels = arrayOf("lynx", "bison", "lionne", "lion")
 
+    /** Icône prête : bordure blanche bien visible sur son bord droit (les icônes en recharge ont un bord gris et un minuteur rouge). */
+    private fun petReady(rgb: Mat, idx: Int): Boolean {
+        val c = petCols[idx]
+        val r = petRows[idx]
+        val sc = rgb.cols() / 1080.0
+        val x0 = ((c + 88) * sc).toInt()
+        val x1 = ((c + 98) * sc).toInt().coerceAtMost(rgb.cols())
+        val y0 = ((r - 55) * sc).toInt()
+        val y1 = ((r + 55) * sc).toInt().coerceAtMost(rgb.rows())
+        if (x1 <= x0 || y1 <= y0) return true
+        val hsv = Mat()
+        Imgproc.cvtColor(Mat(rgb, Rect(x0, y0, x1 - x0, y1 - y0)), hsv, Imgproc.COLOR_RGB2HSV)
+        val m = Mat()
+        Core.inRange(hsv, Scalar(0.0, 0.0, 225.0), Scalar(179.0, 45.0, 255.0), m)
+        val frac = Core.countNonZero(m).toDouble() / (m.rows() * m.cols())
+        hsv.release(); m.release()
+        return frac >= 0.5
+    }
+
     private fun petNext() {
         petIdx++; petState = 0; petTries = 0; petReward = false
     }
@@ -4131,6 +4172,11 @@ class BotService : Service() {
         }
         when (petState) {
             0 -> {
+                if (!petReady(rgb, petIdx)) {
+                    log("daily : Pet Skill : ${petLabels[petIdx]} : pas de bordure blanche (minuteur ou déjà active), on saute")
+                    petNext()
+                    return
+                }
                 petState = 1
                 petAt = now
                 clickRef(petCols[petIdx].toDouble(), petRows[petIdx].toDouble(), "daily : Pet Skill : ${petLabels[petIdx]} touché")
@@ -4152,7 +4198,8 @@ class BotService : Service() {
                     petNext()
                     return
                 }
-                val green = colorRect(rgb, 340, 1830, 740, 1935, Scalar(40.0, 100.0, 120.0), Scalar(85.0, 255.0, 255.0)) >= 0.5
+                // bouton « Utiliser » actif = coloré (vert, cyan…), grisé = gris-bleu peu saturé
+                val green = colorRect(rgb, 340, 1830, 740, 1935, Scalar(0.0, 110.0, 120.0), Scalar(179.0, 255.0, 255.0)) >= 0.5
                 if (green) {
                     petUsed++
                     petState = 2
@@ -4160,7 +4207,7 @@ class BotService : Service() {
                     petReward = false
                     clickRef(540.0, 1883.0, "daily : Pet Skill : ${petLabels[petIdx]} : Utiliser («${title.trim().take(30)}»)")
                 } else {
-                    log("daily : Pet Skill : ${petLabels[petIdx]} : déjà active ou en recharge, on saute")
+                    log("daily : Pet Skill : ${petLabels[petIdx]} : bouton Utiliser grisé («${title.trim().take(30)}»), on saute")
                     petNext()
                 }
             }
